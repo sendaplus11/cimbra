@@ -34,7 +34,8 @@ export async function onRequestPost({ request, env }) {
     limpio(c.telefono, 30), limpio(c.origen, 40), limpio(c.sesion, 40), (request.cf && request.cf.country) || null,
     limpio(c.referencia, 200), limpio(utm.source, 60), limpio(utm.medium, 60), limpio(utm.campaign, 80), limpio(utm.content, 80), c.comunicaciones === true ? 1 : 0,
     // Los contactos que deja el equipo al probar el formulario quedan marcados como "prueba" (nunca se borran).
-    c.interno === "equipo" || c.interno === "prueba" ? "prueba" : "nuevo"
+    // También los de correos del propio dominio (pruebas del equipo).
+    c.interno === "equipo" || c.interno === "prueba" || /(@|\.)obralyt\.com$/.test(correo) ? "prueba" : "nuevo"
   ).run();
   return json({ ok: true });
 }

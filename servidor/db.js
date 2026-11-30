@@ -122,3 +122,14 @@ export function redDe(request) {
   const cf = request.cf || {};
   return cf.asn ? limpio(`AS${cf.asn} ${cf.asOrganization || ""}`, 80) : null;
 }
+
+// Compara la clave del panel (cabecera x-clave) con PANEL_CLAVE en tiempo constante.
+export async function claveCorrecta(recibida, esperada) {
+  if (!esperada || !recibida) return false;
+  const enc = new TextEncoder();
+  const [a, b] = await Promise.all([crypto.subtle.digest("SHA-256", enc.encode(recibida)), crypto.subtle.digest("SHA-256", enc.encode(esperada))]);
+  const x = new Uint8Array(a), y = new Uint8Array(b);
+  let dif = 0;
+  for (let i = 0; i < x.length; i++) dif |= x[i] ^ y[i];
+  return dif === 0;
+}
