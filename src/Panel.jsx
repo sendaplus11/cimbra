@@ -77,6 +77,7 @@ export default function Panel() {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState("");
   const [cargando, setCargando] = useState(false);
+  const [verPruebas, setVerPruebas] = useState(false);
 
   const cargar = async (c = clave, d = dias) => {
     if (!c) return;
@@ -107,8 +108,22 @@ export default function Panel() {
     return f ? f.sesiones : 0;
   };
 
+  const leadsReales = datos ? datos.leads.filter((l) => !l.es_prueba) : [];
+  const leadsPrueba = datos ? datos.leads.filter((l) => l.es_prueba) : [];
+  const leadsVisibles = verPruebas ? (datos ? datos.leads : []) : leadsReales;
+
+  // Marca un contacto como prueba (o lo devuelve a real) y recarga: sus visitas dejan de contar.
+  const marcar = async (l) => {
+    const estado = l.es_prueba ? "nuevo" : "prueba";
+    try {
+      const r = await fetch("/api/panel/marcar", { method: "POST", headers: { "x-clave": clave, "content-type": "application/json" }, body: JSON.stringify({ id: l.id, estado }) });
+      if (!r.ok) { setError("No se pudo marcar el contacto."); return; }
+    } catch (e) { setError("Sin conexión con el servidor."); return; }
+    cargar();
+  };
+
   const descargarCSV = () => {
-    const blob = new Blob([aCSV(datos.leads)], { type: "text/csv;charset=utf-8" });
+    const blob = new Blob([aCSV(leadsReales)], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = "obralyt-contactos-" + new Date().toISOString().slice(0, 10) + ".csv";
@@ -160,19 +175,28 @@ export default function Panel() {
 
             <section className="bg-white border border-gray-200 rounded-lg p-4 mb-6">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <h2 className="text-base font-semibold">Contactos (leads) — {datos.leads.length}</h2>
-                <button onClick={descargarCSV} disabled={!datos.leads.length} className="text-xs font-medium text-white rounded px-3 py-1.5 disabled:opacity-40" style={{ background: "#C9922B" }}>Descargar CSV (abre en Excel)</button>
+                <h2 className="text-base font-semibold">Contactos (leads) — {leadsReales.length}</h2>
+                <div className="flex items-center gap-3">
+                  {leadsPrueba.length > 0 && (
+                    <label className="text-xs text-gray-500 flex items-center gap-1">
+                      <input type="checkbox" checked={verPruebas} onChange={(e) => setVerPruebas(e.target.checked)} />
+                      Ver también las pruebas ({leadsPrueba.length})
+                    </label>
+                  )}
+                <button onClick={descargarCSV} disabled={!leadsReales.length} className="text-xs font-medium text-white rounded px-3 py-1.5 disabled:opacity-40" style={{ background: "#C9922B" }}>Descargar CSV (abre en Excel)</button>
+                </div>
               </div>
-              {!datos.leads.length && <p className="text-sm text-gray-400">Todavía no hay contactos.</p>}
-              {datos.leads.length > 0 && (
+              {error && <p className="text-xs mb-2 text-red-700">{error}</p>}
+              {!leadsVisibles.length && <p className="text-sm text-gray-400">Todavía no hay contactos reales{leadsPrueba.length ? " (los de prueba están ocultos)" : ""}.</p>}
+              {leadsVisibles.length > 0 && (
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs">
                     <thead><tr className="text-left text-gray-500 border-b border-gray-200">
-                      {["Fecha", "Nombre", "Correo", "Empresa", "Rol", "País", "WhatsApp", "Llegó desde", "Desde"].map((h) => <th key={h} className="py-1.5 pr-3 font-medium whitespace-nowrap">{h}</th>)}
+                      {["Fecha", "Nombre", "Correo", "Empresa", "Rol", "País", "WhatsApp", "Llegó desde", "Desde", ""].map((h) => <th key={h} className="py-1.5 pr-3 font-medium whitespace-nowrap">{h}</th>)}
                     </tr></thead>
                     <tbody>
-                      {datos.leads.map((l) => (
-                        <tr key={l.id} className="border-b border-gray-100">
+                      {leadsVisibles.map((l) => (
+                        <tr key={l.id} className={"border-b border-gray-100" + (l.es_prueba ? " text-gray-400" : "")}>
                           <td className="py-1.5 pr-3 whitespace-nowrap">{fmtFecha(l.creado)}</td>
                           <td className="py-1.5 pr-3">{l.nombre}</td>
                           <td className="py-1.5 pr-3"><a className="underline" href={"mailto:" + l.correo}>{l.correo}</a></td>
@@ -182,6 +206,11 @@ export default function Panel() {
                           <td className="py-1.5 pr-3 whitespace-nowrap">{l.telefono && <a className="underline" href={"https://wa.me/" + l.telefono.replace(/\D/g, "")} target="_blank" rel="noopener noreferrer">{l.telefono}</a>}</td>
                           <td className="py-1.5 pr-3">{l.utm_source || l.referencia || "directo"}{l.utm_campaign ? " · " + l.utm_campaign : ""}{l.utm_content ? " · " + l.utm_content : ""}</td>
                           <td className="py-1.5 pr-3">{l.origen}</td>
+                          <td className="py-1.5 pr-3 whitespace-nowrap">
+                            <button onClick={() => marcar(l)} className="border border-gray-300 rounded px-2 py-0.5 bg-white text-[11px]" title={l.es_prueba ? "Volver a contarlo como contacto real" : "Es una prueba: deja de contar, igual que sus visitas"}>
+                              {l.es_prueba ? "No es prueba" : "Es prueba"}
+                            </button>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -231,7 +260,7 @@ export default function Panel() {
               <Tabla titulo="Preguntas frecuentes abiertas" filas={datos.preguntas} col1="pregunta" col2="veces" />
               <Tabla titulo="Todas las acciones (visitas únicas)" filas={datos.embudo} col1="nombre" etiqueta={(n) => NOMBRES_EVENTO[n] || n} />
             </div>
-            <p className="text-xs text-gray-400">Tus propias visitas desde este navegador ya no se cuentan. Cada visita se cuenta una vez por pestaña abierta. No se registran presupuestos, montos ni nombres de archivo.</p>
+            <p className="text-xs text-gray-400">Tus propias visitas desde este navegador ya no se cuentan. Para que tampoco cuenten las de tu teléfono u otro navegador, abre una vez obralyt.com/?interno=activar en cada uno. Los contactos marcados como prueba, y las visitas de esas sesiones, no entran en las cifras. Cada visita se cuenta una vez por pestaña abierta. No se registran presupuestos, montos ni nombres de archivo.</p>
           </>
         )}
       </main>
